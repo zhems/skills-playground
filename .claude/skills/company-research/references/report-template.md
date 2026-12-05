@@ -65,8 +65,12 @@ ownership, governance notes, leadership changes.
 
 ## 11. Valuation
 Multiples now vs own history vs peers. Reverse DCF table and what it implies vs
-historical growth. Simple bear/base/bull framing: for each, the growth and margin
-assumptions and the resulting value range (state assumptions explicitly).
+historical growth (when FCF is negative or depressed, use the required steady-state FCF
+table from 03_market.md instead of the implied growth rate). Bear/base/bull scenarios on
+the **standard basis** from `references/summary-schema.md`: value per share 3 years out
+(revenue, exit metric and margin, exit multiple, cumulative FCF after SBC, share count),
+taken from `summary.py check` so the report and `summary.json` agree. Other framings
+(e.g. a full DCF) can be added, but the standard table always comes first. No probabilities.
 
 ## 12. Risks
 (a) Quantitative flags from the scripts, each with the number and a one-line

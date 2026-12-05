@@ -8,7 +8,8 @@ argument-hint: "<ticker or company name> [quick|full] [peers: T1,T2,...]"
 
 Produce an investor breakdown of **$ARGUMENTS** that is quantitative first, sourced,
 and explicit about what the numbers imply. Default depth is `full`; `quick` keeps
-steps 1–2 and 5 and writes only sections 1, 2, 5, 11, 12, 14 of the template.
+steps 1–2 and 5 and writes only sections 1, 2, 5, 11, 12, 14 of the template. Both depths
+end with a validated `summary.json` (Step 7).
 
 Scripts live in `${CLAUDE_SKILL_DIR}/scripts` (if the variable is not substituted, use
 `~/.claude/skills/company-research/scripts`). All are stdlib Python except
@@ -30,6 +31,7 @@ Reference files (read when you reach the relevant step):
 - `references/framework.md` — what to measure per section, thresholds, sector KPIs, red-flag checklist
 - `references/sources.md` — source reliability tiers, where each kind of data lives, non-US exchanges
 - `references/report-template.md` — report structure and citation rules
+- `references/summary-schema.md` — `summary.json` fields and the standard scenario method
 
 ## Step 0 — Set up
 1. If `SEC_USER_AGENT` is unset, tell the user once that SEC asks for
@@ -138,6 +140,19 @@ Rules:
 - State data gaps honestly ("not disclosed", "XBRL missing for FY2025, taken from 20-F text").
 - Give balanced bull and bear cases; do not issue buy/sell recommendations or price
   targets of your own. End with one line: not investment advice.
+
+## Step 7 — Write `summary.json`
+Machine-readable twin of the report, used by the `investment-assessment` skill and for
+cross-company comparison. Follow `references/summary-schema.md`.
+1. `python3 ${CLAUDE_SKILL_DIR}/scripts/summary.py draft <folder>` pre-fills it from `data/*.json`.
+2. Replace pre-filled figures with the verified ones from Step 2 (debt principal, all share
+   classes, ADR units and FX, equity stakes) and fill every judgement field from the report:
+   thesis, deciding question, opportunities, risks, flag statuses, KPIs, catalysts, caveats.
+   Read the `data_caveats` the draft adds: they point at script figures that are wrong.
+3. Enter the §11 bear/base/bull scenarios on the standard basis (horizon 3 years, cash
+   retained, one exit metric). The report's §11 should use the same numbers.
+4. `python3 ${CLAUDE_SKILL_DIR}/scripts/summary.py check <folder>` must print `OK`. Resolve every
+   WARNING or explain it in `data_caveats`.
 
 Then reply in chat with: the snapshot table, top 3 opportunities and top 3 risks
 (each with its number), the reverse-DCF conclusion, data caveats, and the full path to

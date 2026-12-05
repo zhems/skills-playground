@@ -107,6 +107,14 @@ def reverse_dcf(ev: float, fcf: float, r: float, g_term: float, years: int = 10)
     return (lo + hi) / 2
 
 
+def required_steady_fcf(ev: float, r: float, g_term: float) -> float | None:
+    """Steady-state FCF (growing at g_term forever, starting next year) whose PV equals EV.
+    Works when current FCF is negative or tiny, where an implied growth rate is meaningless."""
+    if not ev or ev <= 0 or r <= g_term:
+        return None
+    return ev * (r - g_term) / (1 + g_term)
+
+
 def price_stats(dates: list, adj: list, close: list) -> dict:
     """Returns use total-return (adjusted) prices; 52-week range uses split-adjusted closes."""
     out = {}
@@ -382,8 +390,11 @@ def sec_valuation(m: dict, r: float, g_term: float, db) -> None:
     }
     m["reverse_dcf"] = {"fcf_base": fcf, "terminal_growth": g_term, "discount": r, "years": 10, "implied_growth": {
         f"{rr:.1%}": reverse_dcf(ev, fcf, rr, g_term) for rr in sorted({round(r - 0.01, 4), r, round(r + 0.01, 4), round(r + 0.02, 4)})}}
-    if sbc:
+    if sbc and fcf is not None:
         m["reverse_dcf"]["implied_growth_sbc_adjusted"] = reverse_dcf(ev, fcf - sbc, r, g_term)
+    m["reverse_dcf"]["required_steady_fcf"] = {
+        f"{rr:.1%}": required_steady_fcf(ev, rr, g_term) for rr in sorted({round(r - 0.01, 4), r, round(r + 0.01, 4), round(r + 0.02, 4)})}
+    m["reverse_dcf"]["ev"] = ev
     m["sec_growth"] = f["growth"]
     # valuation vs own history: split-adjusted close at each fiscal year end x diluted shares (same-currency only)
     histv = []
@@ -469,6 +480,14 @@ def render(m: dict) -> str:
                 for k, g in rd["implied_growth"].items()]
         if rd.get("implied_growth_sbc_adjusted") is not None:
             out.append(f"| base rate, FCF minus SBC | {pct(rd['implied_growth_sbc_adjusted'])} |")
+        if rd.get("required_steady_fcf"):
+            out += ["", f"Steady-state FCF the EV ({money(rd.get('ev'), c)}) requires if it grows at "
+                    f"{pct(rd['terminal_growth'])} forever (use this when FCF is negative or depressed and the "
+                    "implied growth rate is blank or extreme):",
+                    "| Discount rate | Required steady FCF | vs FCF base |", "|---|---|---|"]
+            for k, req in rd["required_steady_fcf"].items():
+                ratio = f"{req / rd['fcf_base']:.1f}x" if req and rd.get("fcf_base") and rd["fcf_base"] > 0 else "n/a (FCF ≤ 0)"
+                out.append(f"| {k} | {money(req, c)} | {ratio} |")
         g = m.get("sec_growth") or {}
         hist_bits = [f"{k.replace('_cagr_', ' ').replace('_', ' ')} {pct(val)}" for k, val in g.items()
                      if val is not None and (k.startswith("fcf_cagr") or k.startswith("revenue_cagr"))]
@@ -600,6 +619,32 @@ def compare(tickers: list[str], db, source: str) -> str:
     return "\n".join(lines)
 
 
+def quote(tickers: list[str], db, source: str) -> dict:
+    """Latest price per ticker plus the rates context, without the SEC work."""
+    out = {"risk_free": db.risk_free_10y() if db else None, "quotes": {}}
+    for t in tickers:
+        try:
+            if source != "yahoo" and db and db.symbol(t):
+                rows = db.prices(db.symbol(t))
+                last = rows[-1] if rows else {}
+                q = {"price": last.get("close"), "price_date": last.get("trading_date"), "currency": "USD", "source": DB_LABEL}
+                if q["price_date"] and octopus_db.stale(q["price_date"]):
+                    q["warning"] = f"latest DB price is from {q['price_date']}; loader may not have run"
+            else:
+                import yfinance as yf
+                tk = yf.Ticker(t)
+                h = tk.history(period="5d", auto_adjust=False)
+                q = {"price": float(h["Close"].iloc[-1]) if not h.empty else None,
+                     "price_date": h.index[-1].date() if not h.empty else None,
+                     "currency": safe(lambda: tk.fast_info["currency"]), "source": "Yahoo Finance (unofficial)"}
+        except Exception as e:
+            q = {"error": f"{type(e).__name__}: {str(e)[:200]}"}
+        out["quotes"][t] = q
+    if db:
+        out["fx_usd_to"] = {c: db.usd_to(c) for c in ("CNY", "HKD", "EUR", "GBP", "JPY", "TWD")}
+    return out
+
+
 def yf_financials(ticker: str) -> str:
     """Fallback for companies outside EDGAR: Yahoo's annual statements (≈4 years)."""
     import yfinance as yf
@@ -625,6 +670,8 @@ def main():
     ap.add_argument("--compare", action="store_true", help="peer valuation table for all tickers given")
     ap.add_argument("--coverage", action="store_true", help="list tickers covered by the local DB")
     ap.add_argument("--yf-financials", action="store_true", help="print Yahoo statements (non-SEC companies)")
+    ap.add_argument("--quote", action="store_true",
+                    help="print only price, date, source, 10y yield and USD FX as JSON (fast refresh for assessments)")
     ap.add_argument("--json")
     a = ap.parse_args()
 
@@ -637,6 +684,9 @@ def main():
         return
     if not a.tickers:
         ap.error("ticker required")
+    if a.quote:
+        print(json.dumps(quote(a.tickers, db, a.source), indent=2, default=str))
+        return
     if a.compare or len(a.tickers) > 1:
         print(compare(a.tickers, db, a.source))
         return
