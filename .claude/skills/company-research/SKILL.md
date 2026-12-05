@@ -2,6 +2,7 @@
 name: company-research
 description: Build a structured, data-backed investor breakdown of a public company from a ticker or company name. Pulls multi-year financials, segment/geography/customer revenue mix, cash-flow quality, balance sheet, capital allocation, insider trades, valuation (multiples, history, reverse DCF) and risk-factor changes from SEC filings and market data, then writes a report that highlights opportunities and risks backed by the numbers. Use when the user asks to research, analyse, break down, do due diligence on, or evaluate a stock or company for investing (e.g. "research NVDA", "breakdown of Costco", "is TSMC a good business").
 argument-hint: "<ticker or company name> [quick|full] [peers: T1,T2,...]"
+disable-model-invocation: true
 ---
 
 # Company research
